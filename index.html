@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FD Custom 3D — Impressão 3D personalizada</title>
+  <meta name="description" content="Produtos impressos em 3D: compre modelos prontos ou peça o seu personalizado.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topo">
+    <a href="#inicio" class="logo"><span class="logo-cubo"></span>FD<b>Custom 3D</b></a>
+    <nav class="menu">
+      <a href="#loja">Loja</a>
+      <a href="#personalizado">Personalizado</a>
+      <a href="#carrinho" class="btn-carrinho" aria-label="Carrinho">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="20.5" r="1.5" fill="currentColor"/><circle cx="17" cy="20.5" r="1.5" fill="currentColor"/></svg>
+        <span id="contador" class="contador">0</span>
+      </a>
+    </nav>
+  </header>
+
+  <main id="app"></main>
+
+  <footer class="rodape">
+    <div>
+      <div class="logo"><span class="logo-cubo"></span>FD<b>Custom 3D</b></div>
+      <p>Peças impressas em 3D, feitas sob medida.</p>
+    </div>
+    <div class="rodape-links">
+      <a href="#loja">Loja</a>
+      <a href="#personalizado">Pedido personalizado</a>
+      <a id="link-insta" href="#" target="_blank" rel="noopener">Instagram</a>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
