@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Entrar — Painel FD Custom 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/admin/admin.css?v=4">
+</head>
+<body>
+  <main class="tela-login">
+    <div class="login-box">
+      <div class="marca"><span class="fd">FD</span><span class="c3d">CUSTOM <b>3D</b></span></div>
+      <form class="painel" id="form-login">
+        <h1>Painel administrativo</h1>
+        <p class="sub">Acesso restrito.</p>
+        <div class="campo"><label for="email">E-mail</label><input id="email" type="email" required autocomplete="username"></div>
+        <div class="campo"><label for="senha">Senha</label><input id="senha" type="password" required autocomplete="current-password"></div>
+        <p class="erro" id="erro" role="alert"></p>
+        <button class="btn btn-azul btn-full" type="submit" id="entrar">Entrar</button>
+      </form>
+    </div>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+  <script src="/js/config.js?v=2"></script>
+  <script src="/js/sb.js?v=2"></script>
+  <script>
+  (async function () {
+    const sb = window.sb, erro = document.getElementById("erro"), btn = document.getElementById("entrar");
+    const ehAdmin = async () => { const { data, error } = await sb.rpc("is_admin"); return !error && data === true; };
+
+    const { data: { session } } = await sb.auth.getSession();
+    if (session && await ehAdmin()) location.replace("/admin/");
+
+    document.getElementById("form-login").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      erro.textContent = ""; btn.disabled = true; btn.textContent = "Entrando…";
+      const { error } = await sb.auth.signInWithPassword({
+        email: document.getElementById("email").value.trim(),
+        password: document.getElementById("senha").value
+      });
+      if (error) {
+        erro.textContent = "E-mail ou senha incorretos.";
+      } else if (await ehAdmin()) {
+        location.replace("/admin/"); return;
+      } else {
+        await sb.auth.signOut();
+        erro.textContent = "Esta conta não tem acesso ao painel.";
+      }
+      btn.disabled = false; btn.textContent = "Entrar";
+    });
+  })();
+  </script>
+</body>
+</html>

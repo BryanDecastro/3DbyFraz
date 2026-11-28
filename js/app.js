@@ -1,7 +1,9 @@
 (function () {
-  const C = window.CONFIG, P = window.PRODUTOS;
+  const C = window.CONFIG;
+  let P = [];                 // produtos ativos, vindos do Supabase
+  let estado = "carregando";  // carregando | ok | erro
   const app = document.getElementById("app");
-  const brl = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const brl = (v) => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   document.getElementById("link-insta").href = C.instagram;
 
@@ -18,7 +20,43 @@
     cubo: '<path d="M12 2 21 7v10l-9 5-9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/>'
   };
   const icone = (n, w = 1.6) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${ICONES[n] || ICONES.cubo}</svg>`;
-  const visual = (p) => p.img ? `<img src="${esc(p.img)}" alt="${esc(p.nome)}" loading="lazy">` : icone(p.icone);
+  const visual = (p) => p.imgs.length ? `<img src="${esc(p.imgs[0])}" alt="${esc(p.nome)}" loading="lazy">` : icone("cubo");
+
+  // ---------- Produtos (Supabase) ----------
+  async function carregarProdutos() {
+    if (!window.sb) { estado = "erro"; return; }
+    const { data, error } = await window.sb
+      .from("products")
+      .select("id, name, description, price, category, stock, colors, product_images(path, position)")
+      .eq("active", true)
+      .order("created_at", { ascending: false });
+    if (error) { console.error(error); estado = "erro"; return; }
+    P = data.map((r) => ({
+      id: r.id,
+      nome: r.name,
+      descricao: r.description,
+      preco: Number(r.price),
+      categoria: r.category,
+      estoque: r.stock,
+      cores: r.colors && r.colors.length ? r.colors : [],
+      imgs: (r.product_images || []).sort((a, b) => a.position - b.position).map((i) => window.urlImagem(i.path))
+    }));
+    estado = "ok";
+    // Ajusta o carrinho ao que existe de verdade (removidos, esgotados, estoque)
+    const antes = JSON.stringify(carrinho);
+    carrinho = carrinho.filter((i) => {
+      const p = P.find((x) => x.id === i.id);
+      if (!p || p.estoque < 1) return false;
+      i.qtd = Math.min(i.qtd, p.estoque);
+      return true;
+    });
+    if (JSON.stringify(carrinho) !== antes) { salvar(); toast("Seu carrinho foi atualizado com o estoque atual"); }
+  }
+  const qtdNoCarrinho = (id) => carrinho.filter((i) => i.id === id).reduce((s, i) => s + i.qtd, 0);
+
+  const blocoEstado = () => estado === "carregando"
+    ? `<div class="vazio"><h2>Carregando produtos…</h2><p>Só um instante.</p></div>`
+    : `<div class="vazio"><h2>Não foi possível carregar os produtos</h2><p>Verifique sua conexão e tente de novo.</p><button class="btn btn-prim" id="recarregar">Tentar novamente</button></div>`;
 
   // ---------- Carrinho (salvo no navegador) ----------
   const CHAVE = "fd3d_carrinho";
@@ -37,9 +75,13 @@
     if (pular) { el.classList.remove("pulo"); void el.offsetWidth; el.classList.add("pulo"); }
   }
   function adicionar(id, cor) {
+    const p = P.find((x) => x.id === id);
+    if (!p) return;
+    if (qtdNoCarrinho(id) >= p.estoque) { toast(p.estoque ? `Só temos ${p.estoque} em estoque` : "Produto esgotado"); return; }
     const ex = carrinho.find((i) => i.id === id && i.cor === cor);
     if (ex) ex.qtd++; else carrinho.push({ id, cor, qtd: 1 });
     salvar(); atualizarContador(true);
+    registrar("add_to_cart", "/loja", id);
     toast("Adicionado ao carrinho ✓");
   }
   function totais() {
@@ -91,7 +133,7 @@
     <section class="secao">
       <h2 class="titulo-secao">Destaques da loja</h2>
       <p class="sub">Alguns dos modelos prontos para comprar agora.</p>
-      <div class="grade-produtos">${P.slice(0, 4).map(cardProduto).join("")}</div>
+      ${estado !== "ok" ? blocoEstado() : P.length ? `<div class="grade-produtos">${P.slice(0, 4).map(cardProduto).join("")}</div>` : `<div class="vazio"><h2>Novos modelos em breve</h2><p>Enquanto isso, peça o seu personalizado.</p><a href="#personalizado" class="btn btn-prim">Pedir personalizado</a></div>`}
       <div style="text-align:center;margin-top:32px"><a href="#loja" class="btn btn-sec">Ver todos os modelos</a></div>
     </section>`;
   }
@@ -99,20 +141,24 @@
   function cardProduto(p) {
     return `
     <article class="produto">
-      <div class="foto">${visual(p)}</div>
+      <div class="foto" data-galeria="${p.id}" data-i="0">${visual(p)}
+        ${p.imgs.length > 1 ? `<button class="gal ant" data-gal="-1" aria-label="Foto anterior">‹</button><button class="gal prox" data-gal="1" aria-label="Próxima foto">›</button><span class="gal-n">1/${p.imgs.length}</span>` : ""}
+        ${p.estoque < 1 ? `<span class="esgotado">Esgotado</span>` : ""}
+      </div>
       <div class="info">
         <span class="cat">${esc(p.categoria)}</span>
         <h3>${esc(p.nome)}</h3>
         <p class="desc">${esc(p.descricao)}</p>
         <div class="preco">${brl(p.preco)}</div>
         ${p.cores.length > 1 ? `<select aria-label="Cor" data-cor="${p.id}">${p.cores.map((c) => `<option>${esc(c)}</option>`).join("")}</select>` : ""}
-        <button class="btn btn-prim" data-add="${p.id}">Adicionar ao carrinho</button>
+        <button class="btn btn-prim" data-add="${p.id}" ${p.estoque < 1 ? "disabled" : ""}>${p.estoque < 1 ? "Esgotado" : "Adicionar ao carrinho"}</button>
       </div>
     </article>`;
   }
 
   let filtro = "Todos";
   function loja() {
+    if (estado !== "ok") return `<section class="secao"><h1 class="titulo-secao">Loja</h1><p class="sub">Modelos prontos, impressos com cuidado.</p>${blocoEstado()}</section>`;
     const cats = ["Todos", ...new Set(P.map((p) => p.categoria))];
     const lista = filtro === "Todos" ? P : P.filter((p) => p.categoria === filtro);
     return `
@@ -120,7 +166,7 @@
       <h1 class="titulo-secao">Loja</h1>
       <p class="sub">Modelos prontos, impressos com cuidado. Escolha a cor e adicione ao carrinho.</p>
       <div class="filtros">${cats.map((c) => `<button class="chip ${c === filtro ? "ativo" : ""}" data-filtro="${esc(c)}">${esc(c)}</button>`).join("")}</div>
-      <div class="grade-produtos">${lista.map(cardProduto).join("")}</div>
+      ${lista.length ? `<div class="grade-produtos">${lista.map(cardProduto).join("")}</div>` : `<div class="vazio"><h2>Novos modelos em breve</h2><p>Ainda não há produtos aqui.</p></div>`}
       <div class="caixa-stripe" style="margin-top:40px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
         <div><h3>Não achou o que queria?</h3><p>A gente cria do zero pra você.</p></div>
         <a href="#personalizado" class="btn btn-sec">Pedir personalizado</a>
@@ -191,6 +237,7 @@
   }
 
   function paginaCarrinho() {
+    if (estado !== "ok") return `<section class="secao"><h1 class="titulo-secao">Carrinho</h1>${etapas(0)}${blocoEstado()}</section>`;
     if (!carrinho.length) return `
       <section class="secao">${etapas(0)}
         <div class="vazio"><h2>Seu carrinho está vazio</h2><p>Que tal dar uma olhada nos nossos modelos?</p><a href="#loja" class="btn btn-prim">Ir para a loja</a></div>
@@ -263,42 +310,71 @@
             <p style="color:var(--txt2)">${esc(cliente.nome)} · ${esc(cliente.email)}<br>${esc(cliente.endereco)} — ${esc(cliente.cidade)}/${esc(cliente.uf)} · CEP ${esc(cliente.cep)}</p>
           </div>
           <div class="caixa-stripe">
-            <h3>Pagamento seguro com Stripe</h3>
-            <p>${pronto ? "Você será redirecionado para a página segura de pagamento (cartão, Pix e outros)." : "O pagamento online será ativado em breve. Por enquanto, este botão só mostra a etapa."}</p>
+            <h3>${pronto ? "Pagamento seguro com Stripe" : "Como funciona o pagamento"}</h3>
+            <p>${pronto ? "Você será redirecionado para a página segura de pagamento (cartão, Pix e outros)." : "Ao finalizar, seu pedido fica registrado e entramos em contato pelo WhatsApp para combinar o pagamento. O pagamento online chega em breve."}</p>
           </div>
-          <button class="btn btn-prim btn-full" id="pagar">Pagar ${brl(totais().total)}</button>
+          <button class="btn btn-prim btn-full" id="pagar">Finalizar pedido · ${brl(totais().total)}</button>
         </div>
         ${resumo()}
       </div>
     </section>`;
   }
 
-  // ---------- Integração Stripe (próxima etapa) ----------
-  // O backend deve receber { itens, cliente } e devolver { url } da Checkout Session.
+  // ---------- Finalizar pedido ----------
+  // O pedido é criado pela função create_order no Supabase, que calcula preços,
+  // frete e confere estoque no banco. Stripe (próxima etapa) entra depois disso.
   async function pagar(btn) {
-    if (!C.stripe.publishableKey || !C.stripe.checkoutEndpoint) {
-      toast("Stripe ainda não configurado — próxima etapa");
+    btn.disabled = true; btn.textContent = "Enviando pedido…";
+    const itens = carrinho.map((i) => ({ id: i.id, cor: i.cor, qtd: i.qtd }));
+    const { data, error } = await window.sb.rpc("create_order", { p_items: itens, p_customer: cliente });
+    if (error) {
+      btn.disabled = false; btn.textContent = "Tentar novamente";
+      toast(/estoque|indispon/i.test(error.message) ? error.message : "Não foi possível finalizar o pedido");
+      carregarProdutos().then(() => {});
       return;
     }
-    btn.disabled = true; btn.textContent = "Redirecionando...";
-    try {
-      const itens = carrinho.map((i) => ({ id: i.id, cor: i.cor, qtd: i.qtd }));
-      const r = await fetch(C.stripe.checkoutEndpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itens, cliente }) });
-      const data = await r.json();
-      if (data.url) location.href = data.url; else throw new Error("sem url");
-    } catch (e) {
-      btn.disabled = false; btn.textContent = "Tentar novamente";
-      toast("Não foi possível iniciar o pagamento");
+    if (C.stripe.publishableKey && C.stripe.checkoutEndpoint) {
+      // Próxima etapa: o backend cria a Checkout Session a partir do pedido salvo.
+      try {
+        const r = await fetch(C.stripe.checkoutEndpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pedido: data.id }) });
+        const s = await r.json();
+        if (s.url) { carrinho = []; salvar(); location.href = s.url; return; }
+      } catch (e) { /* cai no fluxo sem pagamento online */ }
     }
+    carrinho = []; salvar();
+    const msg = `Olá! Acabei de fazer o pedido #${data.numero} no site (total ${brl(Number(data.total))}).`;
+    app.innerHTML = `
+    <section class="secao sucesso">
+      <div class="ok">✓</div>
+      <h1 class="titulo-secao">Pedido #${esc(data.numero)} recebido!</h1>
+      <p class="sub" style="margin:0 auto 24px">Obrigado, ${esc(cliente.nome.split(" ")[0])}! Vamos entrar em contato pelo WhatsApp para combinar o pagamento e a entrega.</p>
+      <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+        ${C.whatsapp ? `<a class="btn btn-prim" target="_blank" rel="noopener" href="https://wa.me/${C.whatsapp}?text=${encodeURIComponent(msg)}">Falar no WhatsApp</a>` : ""}
+        <a href="#loja" class="btn btn-sec">Voltar à loja</a>
+      </div>
+    </section>`;
+    window.scrollTo(0, 0);
   }
 
-  function sucessoPers(texto) {
+  // ---------- Visitas (estatísticas do painel) ----------
+  let visitante;
+  try { visitante = localStorage.getItem("fd3d_vid"); if (!visitante) { visitante = crypto.randomUUID(); localStorage.setItem("fd3d_vid", visitante); } }
+  catch (e) { visitante = crypto.randomUUID(); }
+  function registrar(event, path, productId) {
+    if (!window.sb) return;
+    window.sb.from("page_views").insert({
+      session_id: visitante, event, path: String(path).slice(0, 200), product_id: productId || null,
+      referrer: event === "pageview" && document.referrer ? document.referrer.slice(0, 500) : null
+    }).then(() => {});
+  }
+
+  function sucessoPers(texto, salvo) {
     const temWhats = !!C.whatsapp;
     app.innerHTML = `
     <section class="secao sucesso">
       <div class="ok">✓</div>
-      <h1 class="titulo-secao">Pedido pronto pra enviar!</h1>
-      <p class="sub" style="margin:0 auto">${temWhats ? "Abrimos o WhatsApp com seu pedido. Se não abriu, use o botão abaixo." : "Copie o resumo abaixo e envie pelo nosso Instagram."}</p>
+      <h1 class="titulo-secao">${salvo ? "Pedido enviado!" : "Pedido pronto pra enviar!"}</h1>
+      <p class="sub" style="margin:0 auto">${salvo ? "Recebemos seu pedido e vamos entrar em contato pelo WhatsApp com o orçamento. " : ""}${temWhats ? "Se quiser, mande também as imagens de referência pelo WhatsApp." : salvo ? "Se quiser adiantar, copie o resumo e mande pelo Instagram." : "Copie o resumo abaixo e envie pelo nosso Instagram."}</p>
       <pre>${esc(texto)}</pre>
       <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
         ${temWhats ? `<a class="btn btn-prim" target="_blank" rel="noopener" href="https://wa.me/${C.whatsapp}?text=${encodeURIComponent(texto)}">Abrir WhatsApp</a>` : `<button class="btn btn-prim" id="copiar">Copiar resumo</button><a class="btn btn-sec" target="_blank" rel="noopener" href="${C.instagram}">Abrir Instagram</a>`}
@@ -330,8 +406,20 @@
       adicionar(p.id, sel ? sel.value : p.cores[0]);
     } else if (t.dataset.filtro) {
       filtro = t.dataset.filtro; app.innerHTML = loja();
+    } else if (t.dataset.gal) {
+      const box = t.closest("[data-galeria]");
+      const p = P.find((x) => x.id === box.dataset.galeria);
+      const i = (+box.dataset.i + +t.dataset.gal + p.imgs.length) % p.imgs.length;
+      box.dataset.i = i;
+      box.querySelector("img").src = p.imgs[i];
+      box.querySelector(".gal-n").textContent = `${i + 1}/${p.imgs.length}`;
+    } else if (t.id === "recarregar") {
+      estado = "carregando"; render(); carregarProdutos().then(render);
     } else if (t.dataset.mais) {
-      carrinho[+t.dataset.mais].qtd++; salvar(); app.innerHTML = paginaCarrinho();
+      const it = carrinho[+t.dataset.mais];
+      const p = P.find((x) => x.id === it.id);
+      if (p && qtdNoCarrinho(it.id) >= p.estoque) { toast(`Só temos ${p.estoque} em estoque`); return; }
+      it.qtd++; salvar(); app.innerHTML = paginaCarrinho();
     } else if (t.dataset.menos) {
       const i = carrinho[+t.dataset.menos]; i.qtd--; if (i.qtd < 1) carrinho.splice(+t.dataset.menos, 1); salvar(); app.innerHTML = paginaCarrinho();
     } else if (t.dataset.remover) {
@@ -365,12 +453,31 @@
 Nome: ${d.nome}
 WhatsApp: ${d.whats}
 E-mail: ${d.email || "—"}`;
-      if (C.whatsapp) window.open(`https://wa.me/${C.whatsapp}?text=${encodeURIComponent(texto)}`, "_blank");
-      sucessoPers(texto);
+      const btn = f.querySelector("button[type=submit]");
+      btn.disabled = true; btn.textContent = "Enviando…";
+      window.sb.from("custom_requests").insert({
+        kind: d.tipo, description: d.ideia.slice(0, 3000), size: d.tamanho || null, colors: d.cor || null,
+        quantity: Math.max(1, parseInt(d.quantidade, 10) || 1), deadline: d.prazo || null,
+        name: d.nome, phone: d.whats, email: d.email || null, files: arquivos.join(", ").slice(0, 500) || null
+      }).then(({ error }) => {
+        if (error) console.error(error);
+        if (C.whatsapp) window.open(`https://wa.me/${C.whatsapp}?text=${encodeURIComponent(texto)}`, "_blank");
+        sucessoPers(texto, !error);
+      });
     }
   });
 
-  window.addEventListener("hashchange", render);
+  const rotaAtual = () => location.hash.slice(1) || "inicio";
+  window.addEventListener("hashchange", () => { render(); registrar("pageview", "/" + rotaAtual()); });
   atualizarContador();
   render();
+  registrar("pageview", "/" + rotaAtual());
+  // Quando os produtos chegam, redesenha só as páginas que usam produtos
+  // (não apaga o que a pessoa já digitou no formulário personalizado).
+  carregarProdutos().then(() => {
+    const r = location.hash.slice(1) || "inicio";
+    if (["inicio", "loja", "carrinho", "dados", "pagamento"].includes(r)) {
+      const y = window.scrollY; render(); window.scrollTo(0, y);
+    }
+  });
 })();
