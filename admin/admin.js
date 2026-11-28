@@ -51,6 +51,31 @@
   function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("mostra"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("mostra"), 2800); }
   const irLogin = () => location.replace("/admin/login/");
 
+  // Aviso de confirmação ("Tem certeza?") — devolve true/false
+  function confirmar({ titulo, texto, botao = "Confirmar" }) {
+    return new Promise((resolve) => {
+      const d = document.createElement("dialog");
+      d.className = "confirmar";
+      d.innerHTML = `
+        <div class="conf-ico">${ic("lixo", 28)}</div>
+        <h3>${esc(titulo)}</h3>
+        <p>${esc(texto)}</p>
+        <div class="conf-acoes">
+          <button type="button" class="btn btn-escuro" data-r="0">Não, voltar</button>
+          <button type="button" class="btn btn-perigo-forte" data-r="1">${esc(botao)}</button>
+        </div>`;
+      document.body.appendChild(d);
+      const fim = (v) => { d.close(); d.remove(); resolve(v); };
+      d.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-r]");
+        if (b) fim(b.dataset.r === "1"); else if (e.target === d) fim(false); // clique fora fecha
+      });
+      d.addEventListener("cancel", (e) => { e.preventDefault(); fim(false); }); // tecla Esc
+      d.showModal();
+      d.querySelector('[data-r="0"]').focus(); // foco no "voltar" para evitar exclusão sem querer
+    });
+  }
+
   // ---------- Acesso ----------
   if (!sb) { $("carregando").textContent = "Supabase não configurado em js/config.js."; return; }
   const { data: { session } } = await sb.auth.getSession();
@@ -276,7 +301,7 @@
       paginaProdutos();
     } else if (b.dataset.excluir) {
       const p = produtos.find((x) => x.id === b.dataset.excluir);
-      if (!confirm(`Excluir "${p.name}" e todas as fotos dele?\nIsso não pode ser desfeito.\n\nDica: para só tirar da loja, use "Desativar".`)) return;
+      if (!(await confirmar({ titulo: `Excluir "${p.name}"?`, texto: "Tem certeza? O produto e todas as fotos dele serão apagados e isso não pode ser desfeito. Dica: para só tirar da loja, clique em \"Ativo\" para desativar.", botao: "Sim, excluir" }))) return;
       b.disabled = true;
       const caminhos = p.product_images.map((i) => i.path);
       const { error } = await sb.from("products").delete().eq("id", p.id);
@@ -516,15 +541,83 @@
     $("seg-aba").onclick = (e) => { const b = e.target.closest("button"); if (b) { abaPedidos = b.dataset.aba; filtroPed = "todos"; desenharPedidos(); } };
     $("filtro-ped").onchange = (e) => { filtroPed = e.target.value; desenharPedidos(); };
     pagina.querySelector("tbody")?.addEventListener("click", (e) => {
+      const del = e.target.closest("[data-apagar]");
+      if (del) return apagarPedido(del.dataset.tipo, del.dataset.apagar, del);
       const b = e.target.closest("[data-abrir]"); if (!b) return;
       abertos.has(b.dataset.abrir) ? abertos.delete(b.dataset.abrir) : abertos.add(b.dataset.abrir);
       desenharPedidos();
     });
     pagina.querySelector("tbody")?.addEventListener("change", mudarStatus);
+    carregarReferencias();
   }
 
   const seletorStatus = (tipo, x, ST) => `<select class="pedido-st st-${x.status}" data-tipo="${tipo}" data-id="${x.id}" aria-label="Status">${Object.entries(ST).map(([k, v]) => `<option value="${k}" ${x.status === k ? "selected" : ""}>${v}</option>`).join("")}</select>`;
   const btnAbrir = (id) => `<button class="icone-btn" data-abrir="${id}" aria-label="Ver detalhes" title="Ver detalhes" style="transform:rotate(${abertos.has(id) ? 90 : 0}deg)">${ic("seta", 20)}</button>`;
+  const acoesPedido = (tipo, id) => `<div class="acoes" style="justify-content:flex-end">${btnAbrir(id)}<button class="icone-btn perigo" data-apagar="${id}" data-tipo="${tipo}" aria-label="Excluir pedido" title="Excluir pedido">${ic("lixo", 20)}</button></div>`;
+
+  // ---------- Arquivos de referência (bucket privado → links temporários) ----------
+  const urlsRef = new Map(); // path -> url assinada (vale 1h)
+  const ehImagem = (p) => /\.(jpe?g|png|webp|gif)$/i.test(p);
+  async function carregarReferencias() {
+    const caixas = [...pagina.querySelectorAll("[data-refs]")];
+    if (!caixas.length) return;
+    const faltam = [...new Set(caixas.flatMap((c) => pers.find((r) => r.id === c.dataset.refs)?.ref_paths || []))].filter((p) => !urlsRef.has(p));
+    if (faltam.length) {
+      const { data, error } = await sb.storage.from("custom-refs").createSignedUrls(faltam, 3600);
+      if (error) console.error(error);
+      (data || []).forEach((x) => { if (x.signedUrl) urlsRef.set(x.path, x.signedUrl); });
+    }
+    caixas.forEach((c) => {
+      const r = pers.find((x) => x.id === c.dataset.refs);
+      const paths = r?.ref_paths || [];
+      if (!paths.length) {
+        c.innerHTML = r?.files ? `<p style="color:var(--txt2)">${esc(r.files)}<br><small>Arquivo não foi enviado junto (pedido feito antes desta função). Peça ao cliente pelo WhatsApp.</small></p>` : '<p style="color:var(--txt2)">Nenhum arquivo enviado.</p>';
+        return;
+      }
+      c.innerHTML = `<div class="refs">${paths.map((p, i) => {
+        const url = urlsRef.get(p);
+        if (!url) return `<span class="ref-arq">Arquivo ${i + 1} indisponível</span>`;
+        return ehImagem(p)
+          ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="ref-img" title="Abrir imagem em tamanho real"><img src="${esc(url)}" alt="Referência ${i + 1}"></a>`
+          : `<a href="${esc(url)}" target="_blank" rel="noopener" class="ref-arq" download>${ic("cubo", 18)} Baixar arquivo .${esc(p.split(".").pop())}</a>`;
+      }).join("")}</div>`;
+    });
+  }
+
+  // ---------- Excluir pedido ----------
+  async function apagarPedido(tipo, id, btn) {
+    const loja = tipo === "loja";
+    const item = (loja ? pedidos : pers).find((x) => x.id === id);
+    if (!item) return;
+    const pago = loja && ["pago", "enviado", "entregue"].includes(item.status);
+    const ok = await confirmar({
+      titulo: loja ? `Excluir o pedido #${item.number}?` : "Excluir este pedido personalizado?",
+      texto: `Tem certeza que quer apagar o pedido de ${item.customer_name || item.name}? Essa ação não pode ser desfeita.`
+        + (pago ? " Como ele está marcado como pago, o estoque dos produtos será devolvido." : "")
+        + (!loja && item.ref_paths?.length ? " Os arquivos de referência também serão apagados." : ""),
+      botao: "Sim, excluir"
+    });
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      if (pago) { // devolve o estoque antes de apagar
+        const { error } = await sb.from("orders").update({ status: "cancelado" }).eq("id", id);
+        if (error) throw error;
+        produtos = null;
+      }
+      const { error } = await sb.from(loja ? "orders" : "custom_requests").delete().eq("id", id);
+      if (error) throw error;
+      if (!loja && item.ref_paths?.length) await sb.storage.from("custom-refs").remove(item.ref_paths);
+      if (loja) pedidos = pedidos.filter((x) => x.id !== id); else pers = pers.filter((x) => x.id !== id);
+      abertos.delete(id);
+      toast("Pedido excluído");
+      desenharPedidos();
+      atualizarContadores();
+    } catch (err) {
+      btn.disabled = false;
+      toast("Erro: " + (err.message || err));
+    }
+  }
 
   function linhaPedido(o) {
     const itens = o.order_items || [];
@@ -536,7 +629,7 @@
       <td class="preco">${brl(o.total)}</td>
       <td>${seletorStatus("loja", o, ST_LOJA)}</td>
       <td>${dataHora(o.created_at)}</td>
-      <td>${btnAbrir(o.id)}</td></tr>
+      <td>${acoesPedido("loja", o.id)}</td></tr>
       ${abertos.has(o.id) ? `<tr class="detalhe"><td colspan="7"><div class="detalhe-box">
         <div><h4>Itens</h4>${itens.map((i) => `<p>${i.quantity}× ${esc(i.product_name)}${i.color ? ` (${esc(i.color)})` : ""} — ${brl(i.unit_price * i.quantity)}</p>`).join("")}
           <p style="color:var(--txt2);margin-top:6px">Subtotal ${brl(o.subtotal)} · Frete ${Number(o.shipping) ? brl(o.shipping) : "grátis"}</p></div>
@@ -552,11 +645,12 @@
       <td>${esc(r.kind)}</td>
       <td>${r.quantity}</td>
       <td>${seletorStatus("pers", r, ST_PERS)}</td>
-      <td>${btnAbrir(r.id)}</td></tr>
+      <td>${acoesPedido("pers", r.id)}</td></tr>
       ${abertos.has(r.id) ? `<tr class="detalhe"><td colspan="6"><div class="detalhe-box">
         <div style="grid-column:span 2"><h4>Ideia do cliente</h4><p>${esc(r.description)}</p></div>
-        <div><h4>Detalhes</h4><p>Tamanho: ${esc(r.size || "—")}\nCores: ${esc(r.colors || "—")}\nPrazo: ${r.deadline ? new Date(r.deadline + "T12:00").toLocaleDateString("pt-BR") : "—"}\nReferências: ${esc(r.files || "—")}</p></div>
+        <div><h4>Detalhes</h4><p>Tamanho: ${esc(r.size || "—")}\nCores: ${esc(r.colors || "—")}\nPrazo: ${r.deadline ? new Date(r.deadline + "T12:00").toLocaleDateString("pt-BR") : "—"}</p></div>
         <div><h4>Contato</h4><p><a class="link-whats" href="${whats(r.phone)}" target="_blank" rel="noopener">${ic("chat", 16)} ${esc(r.phone)}</a></p><p>${esc(r.email || "")}</p></div>
+        <div style="grid-column:1 / -1"><h4>Referências do cliente</h4><div data-refs="${r.id}"><p style="color:var(--txt2)">Carregando arquivos…</p></div></div>
       </div></td></tr>` : ""}`;
   }
 
@@ -566,7 +660,7 @@
     const lista = loja ? pedidos : pers;
     const item = lista.find((x) => x.id === s.dataset.id);
     const antes = item.status;
-    if (loja && s.value === "cancelado" && !confirm(`Cancelar o pedido #${item.number}?`)) { s.value = antes; return; }
+    if (loja && s.value === "cancelado" && !(await confirmar({ titulo: `Cancelar o pedido #${item.number}?`, texto: "O pedido continua na lista como cancelado. Se ele estava pago, o estoque volta para os produtos.", botao: "Sim, cancelar" }))) { s.value = antes; return; }
     s.disabled = true;
     const { error } = await sb.from(loja ? "orders" : "custom_requests").update({ status: s.value }).eq("id", item.id);
     s.disabled = false;

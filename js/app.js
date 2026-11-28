@@ -205,7 +205,7 @@
             <div class="campo"><label for="quantidade">Quantidade</label><input id="quantidade" name="quantidade" type="number" min="1" value="1"></div>
             <div class="campo"><label for="prazo">Pra quando precisa? <small>(opcional)</small></label><input id="prazo" name="prazo" type="date"></div>
           </div>
-          <div class="campo"><label for="ref">Imagens de referência <small>(opcional — você poderá enviar também pelo WhatsApp)</small></label><input id="ref" name="ref" type="file" accept="image/*,.stl,.obj,.3mf" multiple></div>
+          <div class="campo"><label for="ref">Imagens ou arquivos 3D de referência <small>(opcional — até 5 arquivos, 20 MB cada: JPG, PNG, WEBP, STL, OBJ, 3MF)</small></label><input id="ref" name="ref" type="file" accept="image/jpeg,image/png,image/webp,image/gif,.stl,.obj,.3mf" multiple></div>
           <div class="duas">
             <div class="campo"><label for="nome">Seu nome</label><input id="nome" name="nome" required autocomplete="name"></div>
             <div class="campo"><label for="whats">WhatsApp</label><input id="whats" name="whats" required type="tel" autocomplete="tel" placeholder="(11) 99999-9999"></div>
@@ -440,7 +440,12 @@
       try { localStorage.setItem("fd3d_cliente", JSON.stringify(cliente)); } catch (err) {}
       location.hash = "#pagamento";
     } else if (f.id === "form-pers") {
-      const arquivos = [...f.ref.files].map((x) => x.name);
+      const lista = [...f.ref.files];
+      const EXT_OK = /\.(jpe?g|png|webp|gif|stl|obj|3mf)$/i;
+      if (lista.length > 5) { toast("Envie no máximo 5 arquivos"); return; }
+      const ruim = lista.find((x) => !EXT_OK.test(x.name) || x.size > 20 * 1024 * 1024);
+      if (ruim) { toast(`"${ruim.name}" não pode ser enviado (formato ou maior que 20 MB)`); return; }
+      const arquivos = lista.map((x) => x.name);
       const texto =
 `Olá! Quero um pedido personalizado:
 • Tipo: ${d.tipo}
@@ -449,21 +454,38 @@
 • Cor(es): ${d.cor || "—"}
 • Quantidade: ${d.quantidade}
 • Prazo: ${d.prazo ? new Date(d.prazo + "T12:00").toLocaleDateString("pt-BR") : "—"}
-• Referências: ${arquivos.length ? arquivos.join(", ") + " (vou enviar)" : "—"}
+• Referências: ${arquivos.length ? arquivos.join(", ") : "—"}
 Nome: ${d.nome}
 WhatsApp: ${d.whats}
 E-mail: ${d.email || "—"}`;
       const btn = f.querySelector("button[type=submit]");
       btn.disabled = true; btn.textContent = "Enviando…";
-      window.sb.from("custom_requests").insert({
-        kind: d.tipo, description: d.ideia.slice(0, 3000), size: d.tamanho || null, colors: d.cor || null,
-        quantity: Math.max(1, parseInt(d.quantidade, 10) || 1), deadline: d.prazo || null,
-        name: d.nome, phone: d.whats, email: d.email || null, files: arquivos.join(", ").slice(0, 500) || null
-      }).then(({ error }) => {
+      (async () => {
+        // 1) envia os arquivos de referência (bucket privado: só o admin consegue ver)
+        const pasta = `pedidos/${crypto.randomUUID()}`;
+        const caminhos = [], falharam = [];
+        for (let i = 0; i < lista.length; i++) {
+          const arq = lista[i];
+          btn.textContent = `Enviando arquivo ${i + 1}/${lista.length}…`;
+          const ext = arq.name.split(".").pop().toLowerCase();
+          const path = `${pasta}/${i + 1}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+          const { error } = await window.sb.storage.from("custom-refs")
+            .upload(path, arq, { contentType: /^image\/(jpeg|png|webp|gif)$/.test(arq.type) ? arq.type : "application/octet-stream" });
+          if (error) { console.error(error); falharam.push(arq.name); } else caminhos.push(path);
+        }
+        // 2) salva o pedido
+        btn.textContent = "Enviando pedido…";
+        const { error } = await window.sb.from("custom_requests").insert({
+          kind: d.tipo, description: d.ideia.slice(0, 3000), size: d.tamanho || null, colors: d.cor || null,
+          quantity: Math.max(1, parseInt(d.quantidade, 10) || 1), deadline: d.prazo || null,
+          name: d.nome, phone: d.whats, email: d.email || null,
+          files: arquivos.join(", ").slice(0, 500) || null, ref_paths: caminhos
+        });
         if (error) console.error(error);
+        if (falharam.length) toast(`Não deu para enviar: ${falharam.join(", ")}. Mande pelo WhatsApp.`);
         if (C.whatsapp) window.open(`https://wa.me/${C.whatsapp}?text=${encodeURIComponent(texto)}`, "_blank");
         sucessoPers(texto, !error);
-      });
+      })();
     }
   });
 
