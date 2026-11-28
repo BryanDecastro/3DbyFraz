@@ -184,3 +184,40 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .item .dir { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; align-items: center; }
   .etapa + .etapa::before { width: 12px; }
 }
+
+/* Seletor de idioma PT / EN */
+.idioma { display: inline-flex; padding: 3px; border-radius: 999px; border: 1px solid var(--linha); background: var(--bg2); }
+.idioma button { border: 0; background: none; padding: 5px 11px; border-radius: 999px; font-size: .8rem; font-weight: 700; letter-spacing: .04em; color: var(--txt2); cursor: pointer; transition: background .2s, color .2s; }
+.idioma button:hover { color: var(--txt); }
+.idioma button.ativo { background: var(--cor); color: #fff; }
+.idioma button:focus-visible { outline: 2px solid var(--cor2); outline-offset: 1px; }
+
+/* Ícone do Instagram no topo */
+.btn-insta-topo { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: var(--card); border: 1px solid var(--linha); transition: color .2s, border-color .2s; }
+.btn-insta-topo:hover { color: #fff; border-color: #e1306c; background: linear-gradient(135deg, #f58529, #dd2a7b 55%, #8134af); }
+
+/* Chamada para o Instagram */
+.insta-cta { position: relative; overflow: hidden; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 28px; padding: clamp(24px, 4vw, 40px); border-radius: 24px; border: 1px solid var(--linha); background:
+  radial-gradient(500px 220px at 0% 0%, rgba(245,133,41,.22), transparent 70%),
+  radial-gradient(500px 240px at 100% 100%, rgba(129,52,175,.25), transparent 70%), var(--card); }
+.insta-ico { width: 84px; height: 84px; border-radius: 24px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #feda75, #f58529 25%, #dd2a7b 55%, #8134af 80%, #515bd4); box-shadow: 0 14px 40px -12px rgba(221,42,123,.7); }
+.insta-ico svg { width: 46px; height: 46px; }
+.insta-user { font-weight: 700; color: var(--cor2); font-size: .95rem; }
+.insta-txt h2 { font-size: clamp(1.4rem, 3vw, 1.9rem); margin: 4px 0 6px; }
+.insta-txt p { color: var(--txt2); max-width: 560px; }
+.insta-btn { color: #fff; background: linear-gradient(135deg, #f58529, #dd2a7b 55%, #8134af); box-shadow: 0 10px 30px -10px rgba(221,42,123,.8); }
+.insta-btn svg { width: 20px; height: 20px; }
+@media (max-width: 760px) {
+  .insta-cta { grid-template-columns: 1fr; text-align: center; justify-items: center; }
+  .insta-btn { width: 100%; }
+}
+@media (max-width: 560px) {
+  .btn-insta-topo { display: none; }
+  .menu { gap: 10px; }
+  .idioma button { padding: 5px 8px; }
+}
+
+/* Evita que itens do grid estiquem a página no celular */
+.layout-pers > *, .layout-carrinho > *, .form, .campo { min-width: 0; }
+.campo input[type="file"] { max-width: 100%; }
+@media (max-width: 560px) { .tipos { grid-template-columns: 1fr 1fr; } }

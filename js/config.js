@@ -19,9 +19,9 @@ window.CONFIG = {
     bucket: "product-images"
   },
 
-  // Stripe (próxima etapa)
+  // Stripe: true = botão "Finalizar pedido" abre o pagamento do Stripe.
+  // As chaves do Stripe ficam SÓ no Supabase (Edge Functions → Secrets), nunca aqui.
   stripe: {
-    publishableKey: "",
-    checkoutEndpoint: ""
+    ativo: true
   }
 };

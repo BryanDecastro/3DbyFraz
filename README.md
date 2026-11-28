@@ -9,7 +9,12 @@ Site da loja FD Custom 3D (impressão 3D). HTML/CSS/JS estático, sem build, hos
   - Produtos: cadastrar, editar, excluir, ativar/desativar, até 10 imagens por produto.
   - Pedidos: pedidos da loja e personalizados, com troca de status. Ao marcar como "pago" o estoque baixa sozinho; ao cancelar, volta.
 - **Pedidos**: criados pela função `create_order` no banco (preço, frete e estoque conferidos no servidor). Frete: grátis acima de US$ 200, senão US$ 19.90 (valores em dólar) — mude em `js/config.js` **e** na função `create_order` (`supabase/migrations/002_pedidos_visitas.sql`).
-- **Stripe**: ainda não implementado (`stripe` em `js/config.js`). Quando entrar, o total deve ser calculado no servidor.
+- **Idiomas**: botões PT/EN no topo; textos em `js/i18n.js`.
+- **Stripe** (pagamento): botão "Finalizar pedido" → função `criar-checkout` (valores do banco) → página do Stripe → função `stripe-webhook` (assinatura verificada) marca o pedido como **pago** e o estoque baixa. Avisos repetidos não baixam o estoque duas vezes (só muda se ainda estiver "pendente").
+  - Código das funções: `supabase/functions/`. Publicadas no Supabase com "Verify JWT" desligado.
+  - Secrets no Supabase (Edge Functions → Secrets): `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (opcionais: `STRIPE_CURRENCY`, padrão usd; `SITE_URLS`).
+  - Webhook no Stripe: `https://ahjmtqxrsqvxolobgbpe.supabase.co/functions/v1/stripe-webhook` com os eventos checkout.session.completed, async_payment_succeeded, async_payment_failed e expired.
+  - **Trocar para a conta do cliente**: só trocar os dois secrets e criar o webhook na conta dele. O código não muda.
 
 ## Supabase
 
